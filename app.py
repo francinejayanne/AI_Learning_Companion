@@ -18,55 +18,90 @@ def load_embedder():
 
 embedder = load_embedder()
 
+# --- SIDEBAR ---
+with st.sidebar:
+    st.title("AI Learning Companion")
+    st.markdown("---")
+    st.markdown("### About")
+    st.info("This app uses Google Gemini AI to help you learn any topic, take quizzes, and ask questions about your own documents.")
+    st.markdown("### Responsible AI")
+    st.warning("This app is designed for educational use only. Inappropriate topics will be rejected.")
+    st.markdown("---")
+    st.markdown("### Learning History")
+    if "history" not in st.session_state:
+        st.session_state.history = []
+    if st.session_state.history:
+        for item in st.session_state.history:
+            st.markdown(f"- {item}")
+    else:
+        st.caption("Nothing explored yet!")
+    if st.button("Clear History"):
+        st.session_state.history = []
+        st.rerun()
+
 st.title("AI Learning Companion")
+st.caption("Your personalized AI-powered study buddy")
 
 tab1, tab2, tab3 = st.tabs(["Learn", "Quiz Me", "Ask My Document"])
+
+BLOCKED_TOPICS = ["violence", "weapons", "drugs", "hate", "illegal", "explicit"]
+
+def is_safe(text):
+    return not any(word in text.lower() for word in BLOCKED_TOPICS)
 
 # --- LEARN TAB ---
 with tab1:
     st.subheader("Get a personalized explanation on any topic!")
-    topic = st.text_input("What topic do you want to learn about?")
+    topic = st.text_input("What topic do you want to learn about?", key="learn_topic")
     level = st.selectbox("What is your level?", ["Beginner", "Intermediate", "Advanced"])
 
     if st.button("Explain!"):
         if topic:
-            with st.spinner("Thinking..."):
-                try:
-                    prompt = f"Explain {topic} in simple terms for a {level} student."
-                    response = model.generate_content(prompt)
-                    st.write(response.text)
-                except Exception:
-                    st.error("Too many requests — please wait a moment and try again!")
+            if not is_safe(topic):
+                st.error("This topic is not allowed. Please enter an educational topic.")
+            else:
+                with st.spinner("Thinking..."):
+                    try:
+                        prompt = f"Explain {topic} in simple terms for a {level} student."
+                        response = model.generate_content(prompt)
+                        st.write(response.text)
+                        st.session_state.history.append(f"Learned: {topic} ({level})")
+                    except Exception:
+                        st.error("Too many requests — please wait a moment and try again!")
         else:
             st.warning("Please enter a topic first!")
 
 # --- QUIZ TAB ---
 with tab2:
     st.subheader("Test your knowledge!")
-    quiz_topic = st.text_input("What topic do you want to be quizzed on?")
+    quiz_topic = st.text_input("What topic do you want to be quizzed on?", key="quiz_topic")
     quiz_level = st.selectbox("Difficulty", ["Beginner", "Intermediate", "Advanced"])
 
     if st.button("Generate Quiz"):
         if quiz_topic:
-            with st.spinner("Generating quiz..."):
-                try:
-                    prompt = f"""
-                    Create a 3-question multiple choice quiz about {quiz_topic} for a {quiz_level} student.
-                    Return ONLY a JSON array, no extra text, in this exact format:
-                    [
-                        {{
-                            "question": "Question here?",
-                            "options": ["A) option1", "B) option2", "C) option3", "D) option4"],
-                            "answer": "A) option1"
-                        }}
-                    ]
-                    """
-                    response = model.generate_content(prompt)
-                    clean = response.text.strip().replace("```json", "").replace("```", "")
-                    questions = json.loads(clean)
-                    st.session_state.questions = questions
-                except Exception:
-                    st.error("Too many requests — please wait a moment and try again!")
+            if not is_safe(quiz_topic):
+                st.error("This topic is not allowed. Please enter an educational topic.")
+            else:
+                with st.spinner("Generating quiz..."):
+                    try:
+                        prompt = f"""
+                        Create a 3-question multiple choice quiz about {quiz_topic} for a {quiz_level} student.
+                        Return ONLY a JSON array, no extra text, in this exact format:
+                        [
+                            {{
+                                "question": "Question here?",
+                                "options": ["A) option1", "B) option2", "C) option3", "D) option4"],
+                                "answer": "A) option1"
+                            }}
+                        ]
+                        """
+                        response = model.generate_content(prompt)
+                        clean = response.text.strip().replace("```json", "").replace("```", "")
+                        questions = json.loads(clean)
+                        st.session_state.questions = questions
+                        st.session_state.history.append(f"Quiz: {quiz_topic} ({quiz_level})")
+                    except Exception:
+                        st.error("Too many requests — please wait a moment and try again!")
         else:
             st.warning("Please enter a topic first!")
 
@@ -92,18 +127,15 @@ with tab3:
     uploaded_file = st.file_uploader("Upload a PDF or TXT file", type=["pdf", "txt"])
 
     if uploaded_file:
-        # Extract text
         if uploaded_file.type == "application/pdf":
             reader = PdfReader(uploaded_file)
             text = " ".join(page.extract_text() for page in reader.pages)
         else:
             text = uploaded_file.read().decode("utf-8")
 
-        # Chunk the text
         chunk_size = 500
         chunks = [text[i:i+chunk_size] for i in range(0, len(text), chunk_size)]
 
-        # Build FAISS index
         with st.spinner("Processing document..."):
             embeddings = embedder.encode(chunks)
             index = faiss.IndexFlatL2(embeddings.shape[1])
@@ -111,6 +143,7 @@ with tab3:
             st.session_state.chunks = chunks
             st.session_state.index = index
         st.success(f"Document ready! ({len(chunks)} chunks indexed)")
+        st.session_state.history.append(f"Document: {uploaded_file.name}")
 
     if "index" in st.session_state:
         question = st.text_input("Ask a question about your document:")
@@ -124,6 +157,7 @@ with tab3:
                         prompt = f"Based on this context:\n{context}\n\nAnswer this question: {question}"
                         response = model.generate_content(prompt)
                         st.write(response.text)
+                        st.session_state.history.append(f"Asked: {question}")
                     except Exception:
                         st.error("Too many requests — please wait a moment and try again!")
             else:
