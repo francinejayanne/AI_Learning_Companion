@@ -10,7 +10,7 @@ from pypdf import PdfReader
 
 load_dotenv()
 genai.configure(api_key=os.getenv("GEMINI_API_KEY"))
-model = genai.GenerativeModel("gemini-flash-lite-latest")
+model = genai.GenerativeModel("gemini-2.0-flash")
 
 @st.cache_resource
 def load_embedder():
@@ -42,7 +42,7 @@ with st.sidebar:
 st.title("AI Learning Companion")
 st.caption("Your personalized AI-powered study buddy")
 
-tab1, tab2, tab3 = st.tabs(["Learn", "Quiz Me", "Ask My Document"])
+tab1, tab2, tab3, tab4 = st.tabs(["Learn", "Quiz Me", "Ask My Document", "Prompt Comparison"])
 
 BLOCKED_TOPICS = ["violence", "weapons", "drugs", "hate", "illegal", "explicit"]
 
@@ -162,3 +162,51 @@ with tab3:
                         st.error("Too many requests — please wait a moment and try again!")
             else:
                 st.warning("Please enter a question!")
+
+                # --- PROMPT COMPARISON TAB ---
+with tab4:
+    st.subheader("Compare how different prompts affect AI responses!")
+    st.caption("Enter a topic and see how Beginner vs Advanced prompts produce different outputs side by side.")
+
+    compare_topic = st.text_input("Enter a topic to compare:", key="compare_topic")
+
+    if st.button("Compare Prompts"):
+        if compare_topic:
+            if not is_safe(compare_topic):
+                st.error("This topic is not allowed. Please enter an educational topic.")
+            else:
+                col1, col2 = st.columns(2)
+
+                with col1:
+                    st.markdown("### Beginner Prompt")
+                    st.code(f"Explain {compare_topic} in simple terms for a Beginner student.", language="text")
+                    with st.spinner("Generating beginner response..."):
+                        try:
+                            prompt_b = f"Explain {compare_topic} in simple terms for a Beginner student."
+                            response_b = model.generate_content(prompt_b)
+                            st.markdown(
+                                f"<div style='background:white; border-radius:12px; padding:20px; "
+                                f"border-left: 4px solid #3b82f6; min-height:200px;'>{response_b.text}</div>",
+                                unsafe_allow_html=True
+                            )
+                        except Exception:
+                            st.error("Too many requests — please wait and try again!")
+
+                with col2:
+                    st.markdown("### Advanced Prompt")
+                    st.code(f"Explain {compare_topic} in depth for an Advanced student. Use technical terminology.", language="text")
+                    with st.spinner("Generating advanced response..."):
+                        try:
+                            prompt_a = f"Explain {compare_topic} in depth for an Advanced student. Use technical terminology, include underlying mechanisms, and assume prior knowledge."
+                            response_a = model.generate_content(prompt_a)
+                            st.markdown(
+                                f"<div style='background:white; border-radius:12px; padding:20px; "
+                                f"border-left: 4px solid #f97316; min-height:200px;'>{response_a.text}</div>",
+                                unsafe_allow_html=True
+                            )
+                        except Exception:
+                            st.error("Too many requests — please wait and try again!")
+
+                st.session_state.history.append(f"Compared prompts: {compare_topic}")
+        else:
+            st.warning("Please enter a topic first!")
